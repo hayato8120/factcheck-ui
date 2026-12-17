@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🛡️ AIファクトチェッカー</title>
+  <!-- Bootstrap 5 CSS -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body { background-color: #f8f9fa; color: #333; }
+    .card { border-radius: 12px; border: none; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
+    .nav-tabs .nav-link.active { font-weight: bold; border-bottom: 3px solid #0d6efd; }
+    .tab-content p {
+      line-height: 1.75;
+      font-size: 1.03rem;
+      color: #2c3e50;
+      white-space: pre-line;
+    }
+  </style>
+</head>
+<body>
+
+<div class="container py-5" style="max-width: 900px;">
+  <!-- ヘッダー -->
+  <div class="text-center mb-4">
+    <h1 class="fw-bold">🛡️ AIファクトチェック・システム</h1>
+    <p class="text-muted">ニュース本文またはニュース記事のURLを入力すると、リアルタイムWeb検索と4軸独立評価により多角検証します。</p>
+  </div>
+
+  <!-- 接続先API URL 設定 -->
+  <div class="card p-3 mb-3">
+    <label for="apiUrlInput" class="form-label small fw-bold mb-1">🔌 API ベースURL または /factcheck URL</label>
+    <div class="input-group input-group-sm">
+      <input type="text" id="apiUrlInput" class="form-control" placeholder="https://xxxx.trycloudflare.com">
+      <button class="btn btn-outline-secondary" type="button" onclick="saveApiUrl()">URLを保存</button>
+    </div>
+  </div>
+
+  <!-- ニュース / URL 入力フォーム -->
+  <div class="card p-4 mb-4">
+    <div class="mb-3">
+      <label for="newsInput" class="form-label fw-bold">検証したいニュース本文 または 記事URL:</label>
+      <textarea id="newsInput" class="form-control" rows="5" placeholder="ニュース本文・SNS投稿・記事URLをここにペースト..."></textarea>
+    </div>
+    <button id="checkBtn" class="btn btn-primary btn-lg w-100" onclick="runFactCheck()">🔍 ファクトチェック実行</button>
+  </div>
+
+  <!-- ローディング表示 -->
+  <div id="loading" class="text-center py-4 d-none">
+    <div class="spinner-border text-primary" role="status" style="width: 3rem; height: 3rem;"></div>
+    <p class="mt-3 text-muted fw-bold" id="loadingText">AIがWebを探索し、事実関係を確認中...</p>
+  </div>
+
+  <!-- エラー表示 -->
+  <div id="errorAlert" class="alert alert-danger d-none" role="alert"></div>
+
+  <!-- 結果表示エリア -->
+  <div id="resultArea" class="d-none">
+
+    <!-- 総合判定カード -->
+    <div class="card p-4 mb-4">
+      <div class="row align-items-center mb-3">
+        <div class="col-md-4 text-center border-end">
+          <span class="text-muted small">総合危険度スコア</span>
+          <div class="display-4 fw-bold text-danger" id="overallScore">0%</div>
+        </div>
+        <div class="col-md-8">
+          <div id="verdictBadge" class="alert mb-0 fw-bold fs-5">判定結果</div>
+        </div>
+      </div>
+      <hr>
+      <p class="mb-2"><strong>【判定要約】:</strong> <span id="verdictReason"></span></p>
+      <div id="urlSection" class="mt-2">
+        <strong>🔗 根拠とした参考URL:</strong>
+        <ul id="urlList" class="mb-0 mt-1"></ul>
+      </div>
+    </div>
+
+    <!-- 4軸評価ブレイクダウン -->
+    <div class="card p-4">
+      <h4 class="fw-bold mb-3">🧪 4軸独立評価</h4>
+      <p class="text-muted small mb-3">※ タブの色は各軸の危険度（白：安全 / 黄：注意 / 赤：危険）を示しています。</p>
+
+      <!-- タブ形式での個別詳細解説 -->
+      <ul class="nav nav-tabs" id="myTab" role="tablist">
+        <li class="nav-item" role="presentation">
+          <button class="nav-link active" id="tab-accuracy" data-bs-toggle="tab" data-bs-target="#accuracy" type="button" role="tab">🎯 正確性</button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link" id="tab-source" data-bs-toggle="tab" data-bs-target="#source" type="button" role="tab">🏛️ 情報源</button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link" id="tab-intent" data-bs-toggle="tab" data-bs-target="#intent" type="button" role="tab">🎭 意図</button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link" id="tab-epistemology" data-bs-toggle="tab" data-bs-target="#epistemology" type="button" role="tab">🧠 認識論</button>
+        </li>
+      </ul>
+
+      <div class="tab-content p-3 border border-top-0 rounded-bottom" id="myTabContent">
+        <div class="tab-pane fade show active" id="accuracy" role="tabpanel"><p id="expAccuracy" class="mb-0"></p></div>
+        <div class="tab-pane fade" id="source" role="tabpanel"><p id="expSource" class="mb-0"></p></div>
+        <div class="tab-pane fade" id="intent" role="tabpanel"><p id="expIntent" class="mb-0"></p></div>
+        <div class="tab-pane fade" id="epistemology" role="tabpanel"><p id="expEpistemology" class="mb-0"></p></div>
+      </div>
+
+    </div>
+
+  </div>
+</div>
+
+<!-- Bootstrap 5 JS -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+<script>
+// 初期値（画面の入力欄から上書き・保存可能）
+const DEFAULT_API_URL = "https://arising-rpm-carpet-acre.trycloudflare.com";
+const STORAGE_KEY = "factcheck_api_url";
+const POLL_INTERVAL_MS = 3000;
+
+function normalizeBaseUrl(urlStr) {
+  let cleaned = (urlStr || "").trim().replace(/\/+$/, "");
+  if (cleaned.endsWith("/factcheck/start")) {
+    cleaned = cleaned.slice(0, -"/factcheck/start".length);
+  } else if (cleaned.endsWith("/factcheck")) {
+    cleaned = cleaned.slice(0, -"/factcheck".length);
+  }
+  return cleaned.replace(/\/+$/, "");
+}
+
+function getApiUrl() {
+  const inputVal = (document.getElementById("apiUrlInput").value || "").trim();
+  return normalizeBaseUrl(inputVal || DEFAULT_API_URL);
+}
+
+function saveApiUrl() {
+  const val = normalizeBaseUrl(document.getElementById("apiUrlInput").value || "");
+  if (!val) return;
+  document.getElementById("apiUrlInput").value = val;
+  localStorage.setItem(STORAGE_KEY, val);
+  alert("API URL を保存しました。");
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  const saved = localStorage.getItem(STORAGE_KEY);
+  document.getElementById("apiUrlInput").value = normalizeBaseUrl(saved || DEFAULT_API_URL);
+});
+
+function isSafeHttpUrl(urlStr) {
+  try {
+    const u = new URL(urlStr);
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch (_) {
+    return false;
+  }
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function pollJobUntilDone(baseUrl, jobId, startedAtMs) {
+  const loadingText = document.getElementById("loadingText");
+
+  while (true) {
+    const elapsedSec = Math.floor((Date.now() - startedAtMs) / 1000);
+    loadingText.innerText = `ローカルLLMが4軸評価を実行中...（経過 ${elapsedSec} 秒）`;
+
+    const statusRes = await fetch(`${baseUrl}/factcheck/status/${encodeURIComponent(jobId)}`, {
+      method: "GET",
+    });
+    const statusData = await statusRes.json();
+
+    if (!statusRes.ok) {
+      throw new Error(statusData.error || `状態確認エラー: ${statusRes.status}`);
+    }
+
+    if (statusData.state === "done") {
+      return statusData.result;
+    }
+
+    if (statusData.state === "error") {
+      throw new Error(statusData.error || "評価処理中にエラーが発生しました。");
+    }
+
+    await sleep(POLL_INTERVAL_MS);
+  }
+}
+
+async function runFactCheck() {
+  const inputText = document.getElementById("newsInput").value.trim();
+  const baseUrl = getApiUrl();
+
+  if (!inputText) {
+    alert("ニューステキストまたはURLを入力してください。");
+    return;
+  }
+  if (!isSafeHttpUrl(baseUrl)) {
+    alert("有効な http:// または https:// で始まる API URL を入力してください。");
+    return;
+  }
+
+  localStorage.setItem(STORAGE_KEY, baseUrl);
+
+  document.getElementById("errorAlert").classList.add("d-none");
+  document.getElementById("resultArea").classList.add("d-none");
+  document.getElementById("loading").classList.remove("d-none");
+  document.getElementById("loadingText").innerText = "評価ジョブを開始中...";
+  document.getElementById("checkBtn").disabled = true;
+
+  try {
+    const startedAtMs = Date.now();
+    const startRes = await fetch(`${baseUrl}/factcheck/start`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: inputText }),
+    });
+
+    const startData = await startRes.json();
+
+    if (!startRes.ok || startData.error || !startData.job_id) {
+      throw new Error(startData.error || `開始リクエストエラー: ${startRes.status}`);
+    }
+
+    const finalData = await pollJobUntilDone(baseUrl, startData.job_id, startedAtMs);
+    renderResults(finalData);
+  } catch (err) {
+    console.error(err);
+    const errorAlert = document.getElementById("errorAlert");
+    errorAlert.innerText = `エラーが発生しました: ${err.message}`;
+    errorAlert.classList.remove("d-none");
+  } finally {
+    document.getElementById("loading").classList.add("d-none");
+    document.getElementById("checkBtn").disabled = false;
+  }
+}
+
+function applyTabColor(tabElementId, baseLabel, score) {
+  const tabEl = document.getElementById(tabElementId);
+  if (!tabEl) return;
+
+  const s = Number(score) || 0;
+  tabEl.innerText = `${baseLabel} (${s}%)`;
+
+  tabEl.style.backgroundColor = "";
+  tabEl.style.color = "";
+  tabEl.style.borderColor = "";
+
+  if (s >= 70) {
+    tabEl.style.backgroundColor = "#f8d7da";
+    tabEl.style.color = "#842029";
+    tabEl.style.borderColor = "#f5c2c7";
+  } else if (s >= 35) {
+    tabEl.style.backgroundColor = "#fff3cd";
+    tabEl.style.color = "#664d03";
+    tabEl.style.borderColor = "#ffecb5";
+  } else {
+    tabEl.style.backgroundColor = "#ffffff";
+    tabEl.style.color = "#495057";
+    tabEl.style.borderColor = "#dee2e6 #dee2e6 #fff";
+  }
+}
+
+function renderResults(data) {
+  document.getElementById("overallScore").innerText = `${data.overall_score ?? 0}%`;
+  document.getElementById("verdictReason").innerText = data.reason || "";
+
+  const verdictBadge = document.getElementById("verdictBadge");
+  const verdict = data.verdict || "根拠不明";
+
+  verdictBadge.className = "alert mb-0 fw-bold fs-5 ";
+  if (verdict === "不正確" || verdict === "誤り") {
+    verdictBadge.classList.add("alert-danger");
+    verdictBadge.innerText = `🚨 最終判定: 【${verdict}】`;
+  } else if (verdict === "根拠不明") {
+    verdictBadge.classList.add("alert-warning");
+    verdictBadge.innerText = `⚠️ 最終判定: 【${verdict}】`;
+  } else {
+    verdictBadge.classList.add("alert-success");
+    verdictBadge.innerText = `✅ 最終判定: 【${verdict}】`;
+  }
+
+  const urlList = document.getElementById("urlList");
+  urlList.innerHTML = "";
+  const sourceItems = Array.isArray(data.sources) && data.sources.length > 0
+    ? data.sources
+    : (Array.isArray(data.source_url) ? data.source_url.map((u) => ({ title: u, url: u })) : []);
+
+  const validSources = sourceItems.filter((item) => item && isSafeHttpUrl(item.url));
+
+  if (validSources.length > 0) {
+    document.getElementById("urlSection").classList.remove("d-none");
+    validSources.forEach((item, index) => {
+      const title = item.title || item.url;
+      const li = document.createElement("li");
+      li.className = "mb-2";
+
+      li.appendChild(document.createTextNode(`📄 参照ソース${index + 1}（`));
+      const a = document.createElement("a");
+      a.href = item.url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.className = "fw-bold text-decoration-none";
+      a.textContent = title;
+      li.appendChild(a);
+      li.appendChild(document.createTextNode("）"));
+
+      urlList.appendChild(li);
+    });
+  } else {
+    document.getElementById("urlSection").classList.add("d-none");
+  }
+
+  applyTabColor("tab-accuracy", "🎯 正確性", data.accuracy_score);
+  applyTabColor("tab-source", "🏛️ 情報源", data.source_score);
+  applyTabColor("tab-intent", "🎭 意図", data.intent_score);
+  applyTabColor("tab-epistemology", "🧠 認識論", data.epistemology_score);
+
+  document.getElementById("expAccuracy").innerText = data.accuracy_explanation || "解説なし";
+  document.getElementById("expSource").innerText = data.source_explanation || "解説なし";
+  document.getElementById("expIntent").innerText = data.intent_explanation || "解説なし";
+  document.getElementById("expEpistemology").innerText = data.epistemology_explanation || "解説なし";
+
+  document.getElementById("resultArea").classList.remove("d-none");
+}
+</script>
+
+</body>
+</html>
